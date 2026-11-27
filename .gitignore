@@ -1,0 +1,8 @@
+node_modules/
+data/
+backups/
+*.sqlite*
+.env
+.env.*
+.DS_Store
+docs/transaksi-uji.jpg
