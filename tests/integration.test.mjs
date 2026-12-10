@@ -67,11 +67,16 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   const category = await save('categories', { name: 'Seblak Uji', tenantId: tenant.id, active: true });
   const fixed = await save('menus', { name: 'Bakso Uji', categoryId: category.id, price: 10000, manualPrice: false, trackStock: true, stock: 0, active: true });
   const seblak = await save('menus', { name: 'Seblak Uji', categoryId: category.id, price: 0, manualPrice: true, trackStock: false, stock: 0, active: true, requireSoup: true, requireSpice: true });
-  const table = await save('tables', { name: 'Meja Uji', active: true });
   const role = await save('roles', { name: 'Kasir Uji', permissions: ['orders', 'payments', 'cash'] });
-  const userData = { roleId: role.id, tenantIds: [tenant.id], categoryIds: [category.id], printerId: receipt.id, active: true };
+  const userData = { roleId: role.id, tenantIds: [tenant.id], categoryIds: [], printerId: receipt.id, active: true };
   await save('users', { ...userData, name: 'Kasir Satu', username: 'cashier1', password: 'Cashier-strong-2026!' });
   await save('users', { ...userData, name: 'Kasir Dua', username: 'cashier2', password: 'Cashier-strong-2026!' });
+  // Satu kasir = tepat satu tenan.
+  const badUser = { ...userData, name: 'Salah', username: 'badcashier', password: 'Cashier-strong-2026!' };
+  const extraTenant = await save('tenants', { name: 'Tenan Ekstra', prefix: 'EXT', kitchenPrinterId: kitchen.id, active: true });
+  await admin('/api/manage/users', { ...badUser, tenantIds: [tenant.id, extraTenant.id] }, { fail: true });
+  await admin('/api/manage/users', { ...badUser, tenantIds: [] }, { fail: true });
+  await admin('/api/manage/tables', { name: 'Meja', active: true }, { fail: true });
   const c1 = client(), c2 = client();
   await c1('/api/login', { username: 'cashier1', password: 'Cashier-strong-2026!' });
   await c2('/api/login', { username: 'cashier2', password: 'Cashier-strong-2026!' });
@@ -81,8 +86,8 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   await admin('/api/cash/open', { openingCash: 0 });
   await c1('/api/cash/open', { openingCash: 100000 });
   await c2('/api/cash/open', { openingCash: 0 });
-  await c1('/api/orders', { tenantId: tenant.id, tableId: table.id, customerName: 'Salah', items: [{ menuId: seblak.id, quantity: 1, price: 18000 }], idempotencyKey: 'invalid-seblak' }, { fail: true });
-  const orderRequest = { tenantId: tenant.id, tableId: table.id, customerName: 'Pelanggan Uji', items: [
+  await c1('/api/orders', { tenantId: tenant.id, tableName: 'Meja Uji', customerName: 'Salah', items: [{ menuId: seblak.id, quantity: 1, price: 18000 }], idempotencyKey: 'invalid-seblak' }, { fail: true });
+  const orderRequest = { tenantId: tenant.id, tableName: 'Meja Uji', customerName: 'Pelanggan Uji', items: [
     { menuId: fixed.id, quantity: 2 },
     { menuId: seblak.id, quantity: 1, price: 18000, soup: 'Kencur', spice: '2', note: '<script>alert(1)</script>' },
   ], discountPercent: 0, idempotencyKey: 'order-unique-1' };
@@ -142,13 +147,22 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   assert.equal(typeof csv, 'string');
   assert.match(csv, /TST/);
   await admin('/api/settings', { businessName: 'CSRF' }, { fail: true, origin: 'https://evil.example' });
-  // Permission scope must fail closed when neither tenants nor categories are granted.
-  await save('users', { ...userData, name: 'Tanpa Akses', username: 'noscope', password: 'NoScope-strong-2026!', tenantIds: [], categoryIds: [] });
+  // Permission scope must fail closed when no tenants are granted (non-order role, since cashiers require one tenant).
+  const scopeRole = await save('roles', { name: 'Tanpa Cakupan', permissions: ['cash'] });
+  await save('users', { ...userData, roleId: scopeRole.id, name: 'Tanpa Akses', username: 'noscope', password: 'NoScope-strong-2026!', tenantIds: [], categoryIds: [] });
   const none = client();
   await none('/api/login', { username: 'noscope', password: 'NoScope-strong-2026!' });
   assert.equal((await state(none)).menus.length, 0);
   await none('/api/cash/open', { openingCash: 0 });
   await none('/api/orders', { ...orderRequest, idempotencyKey: 'no-scope-order' }, { fail: true });
+  assert.equal((await state(c1)).tables, undefined, 'state tidak memuat tables');
+  assert.equal(s.orders.find(o => o.customerName === 'Pelanggan Uji').tableName, 'Meja Uji');
+  const seatRequest = { ...orderRequest, items: [{ menuId: seblak.id, quantity: 1, price: 9000, soup: 'Original', spice: '1' }] };
+  await c2('/api/orders', { ...seatRequest, tableName: '', idempotencyKey: 'empty-seat' }, { fail: true });
+  await c2('/api/orders', { ...seatRequest, tableName: '   ', idempotencyKey: 'blank-seat' }, { fail: true });
+  await c2('/api/orders', { ...seatRequest, tableName: undefined, idempotencyKey: 'missing-seat' }, { fail: true });
+  await c2('/api/orders', { ...seatRequest, tableName: 'Lesehan 2', customerName: 'Pelanggan Lesehan', idempotencyKey: 'seat-order' });
+  assert.equal((await state(c2)).orders.find(o => o.customerName === 'Pelanggan Lesehan').tableName, 'Lesehan 2');
   await c2('/api/orders', { ...orderRequest, items: [{ menuId: fixed.id, quantity: 0.5 }], idempotencyKey: 'fractional-quantity' }, { fail: true });
   // Same key with different payload cannot silently replay an unrelated order.
   await c2('/api/orders', { ...orderRequest, customerName: 'Stok terakhir', items: [{ menuId: fixed.id, quantity: 1 }], idempotencyKey: 'last-stock-order' });
@@ -173,13 +187,16 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   const otherTenant = await save('tenants', { name: 'Tenant Terlarang', prefix: 'OTH', kitchenPrinterId: kitchen.id, active: true });
   const otherCategory = await save('categories', { name: 'Kategori Terlarang', tenantId: otherTenant.id, active: true });
   const otherMenu = await save('menus', { name: 'Menu Terlarang', categoryId: otherCategory.id, price: 5000, manualPrice: false, trackStock: false, stock: 0, active: true });
-  await admin('/api/orders', { tenantId: otherTenant.id, tableId: table.id, customerName: 'Di luar printer', items: [{ menuId: otherMenu.id, quantity: 1 }], idempotencyKey: 'other-tenant-order' });
+  await admin('/api/orders', { tenantId: otherTenant.id, tableName: 'Meja Uji', customerName: 'Di luar printer', items: [{ menuId: otherMenu.id, quantity: 1 }], idempotencyKey: 'other-tenant-order' });
   const otherJob = (await state(admin)).printJobs.find(j => j.snapshot?.customerName === 'Di luar printer');
   assert.ok(otherJob);
   await printing(`/api/print-jobs/${otherJob.id}/document`, undefined, { fail: true });
+  await c2('/api/orders', { tenantId: otherTenant.id, tableName: 'A1', customerName: 'Tenan salah', items: [{ menuId: otherMenu.id, quantity: 1 }], idempotencyKey: 'cashier-other-tenant' }, { fail: true });
+  await save('users', { name: 'Pencetak Multi', username: 'printmulti', password: 'Printer-strong-2026!', roleId: printRole.id, tenantIds: [tenant.id, otherTenant.id], categoryIds: [], printerId: '', active: true });
+  assert.ok((await state(admin)).users.find(u => u.username === 'printmulti').tenantIds.length === 2);
   // Rounding is preserved explicitly instead of hiding a difference in ledger totals.
   await admin('/api/settings', { rounding: 100, taxPercent: 10, servicePercent: 5 });
-  await c2('/api/orders', { tenantId: tenant.id, tableId: table.id, customerName: 'Pembulatan', items: [{ menuId: seblak.id, quantity: 1, price: 10001, soup: 'Original', spice: '1' }], idempotencyKey: 'rounding-order' });
+  await c2('/api/orders', { tenantId: tenant.id, tableName: 'Meja Uji', customerName: 'Pembulatan', items: [{ menuId: seblak.id, quantity: 1, price: 10001, soup: 'Original', spice: '1' }], idempotencyKey: 'rounding-order' });
   const rounded = (await state(c2)).orders.find(o => o.customerName === 'Pembulatan');
   assert.equal(rounded.total % 100, 0);
   assert.equal(rounded.total, rounded.subtotal - rounded.discount + rounded.tax + rounded.service + rounded.roundingAdjustment);
@@ -187,7 +204,7 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   await c2(`/api/orders/${rounded.id}/items`, { items: [{ menuId: seblak.id, quantity: 1, price: 10001, soup: 'Original', spice: '1' }], idempotencyKey: 'rounding-addition' });
   const snapshotOrder = (await state(c2)).orders.find(o => o.id === rounded.id);
   assert.equal(snapshotOrder.total, rounded.total + 10001, 'pengaturan baru tidak mengubah item batch lama');
-  await admin('/api/orders', { tenantId: tenant.id, tableId: table.id, customerName: 'Diskon nominal', items: [{ menuId: seblak.id, quantity: 1, price: 20000, soup: 'Original', spice: '1' }], discountAmount: 3000, idempotencyKey: 'fixed-discount-order' });
+  await admin('/api/orders', { tenantId: tenant.id, tableName: 'Meja Uji', customerName: 'Diskon nominal', items: [{ menuId: seblak.id, quantity: 1, price: 20000, soup: 'Original', spice: '1' }], discountAmount: 3000, idempotencyKey: 'fixed-discount-order' });
   const discounted = (await state(admin)).orders.find(o => o.customerName === 'Diskon nominal');
   assert.equal(discounted.discount, 3000);
   assert.equal(discounted.total, 17000);
@@ -203,6 +220,60 @@ test('alur operasional, isolasi kasir, konsistensi uang dan stok', { timeout: 60
   const corrected = (await state(admin)).orders.find(o => o.id === order.id);
   assert.equal(corrected.credit, 0);
   assert.equal(corrected.total, 18000);
+  // Kas otomatis: kasir baru menjual tanpa membuka kas.
+  await save('users', { ...userData, name: 'Kasir Tiga', username: 'cashier3', password: 'Cashier-strong-2026!' });
+  const c3 = client();
+  await c3('/api/login', { username: 'cashier3', password: 'Cashier-strong-2026!' });
+  const c3id = (await state(admin)).users.find(user => user.username === 'cashier3').id;
+  const mySessions = async () => (await state(c3)).cashSessions.filter(c => c.userId === c3id);
+  const sell = key => c3('/api/orders', { tenantId: tenant.id, tableName: 'K3', customerName: key, items: [{ menuId: seblak.id, quantity: 1, price: 10000, soup: 'Original', spice: '1' }], idempotencyKey: 'k3-' + key });
+  assert.equal((await mySessions()).length, 0);
+  await sell('auto-1');
+  let mine = await mySessions();
+  assert.equal(mine.length, 1);
+  assert.equal(mine[0].status, 'open');
+  assert.equal(mine[0].openingCash, 0);
+  assert.equal(mine[0].auto, true);
+  await c3('/api/cash/opening', { openingCash: 50000 });
+  assert.equal((await mySessions())[0].openingCash, 50000);
+  await c3('/api/cash/opening', { openingCash: -1 }, { fail: true });
+  await c3('/api/cash/open', { openingCash: 0 }, { fail: true });
+  const none3 = client();
+  await none3('/api/cash/opening', { openingCash: 1 }, { fail: true });
+  const auto1 = mine[0];
+  const orderAuto = (await state(c3)).orders.find(o => o.customerName === 'auto-1');
+  await c3(`/api/orders/${orderAuto.id}/pay`, { method: 'cash', amount: orderAuto.total, tendered: orderAuto.total, idempotencyKey: 'auto-pay-1' });
+  await c3('/api/cash/close', { actualCash: 60000, note: '' });
+  await sell('auto-2');
+  mine = await mySessions();
+  assert.equal(mine.length, 2);
+  assert.equal(mine.filter(c => c.status === 'open').length, 1);
+  assert.equal(mine.find(c => c.status === 'open').auto, true);
+  // Pergantian hari: geser zona waktu 25 jam sehingga sesi terbuka menjadi sesi hari lama.
+  const zone = (await state(admin)).settings.timezone;
+  await admin('/api/settings', { timezone: 'Pacific/Kiritimati' });
+  await c3('/api/cash/entry', { type: 'in', amount: 1000, reason: 'Sinkron hari' });
+  const open2 = (await mySessions()).find(c => c.status === 'open');
+  await admin('/api/settings', { timezone: 'Pacific/Pago_Pago' });
+  await admin('/api/stock', { menuId: fixed.id, type: 'in', quantity: 1, reason: 'Memicu sapuan kas' });
+  const swept = (await mySessions()).find(c => c.id === open2.id);
+  assert.equal(swept.status, 'closed');
+  assert.equal(swept.autoClosed, true);
+  assert.equal(swept.expectedCash, 1000);
+  assert.equal(swept.actualCash, undefined);
+  assert.ok((await state(admin)).audit.some(a => a.action === 'cash-autoclose' && a.detail === open2.id));
+  await sell('auto-3');
+  assert.equal((await mySessions()).filter(c => c.status === 'open').length, 1);
+  await c3(`/api/cash/${open2.id}/count`, { actualCash: 500, note: '' }, { fail: true });
+  await c2(`/api/cash/${open2.id}/count`, { actualCash: 1000, note: '' }, { fail: true });
+  await c3(`/api/cash/${auto1.id}/count`, { actualCash: 1000, note: '' }, { fail: true });
+  await c3(`/api/cash/${open2.id}/count`, { actualCash: 500, note: 'Kurang uang kembalian' });
+  const counted = (await mySessions()).find(c => c.id === open2.id);
+  assert.equal(counted.difference, -500);
+  assert.equal(counted.actualCash, 500);
+  assert.ok(counted.countedAt);
+  await c3(`/api/cash/${open2.id}/count`, { actualCash: 1000, note: '' }, { fail: true });
+  await admin('/api/settings', { timezone: zone });
   await c1('/api/logout', {});
   await c1('/api/state', undefined, { fail: true });
 });

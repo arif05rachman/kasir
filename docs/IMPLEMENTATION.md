@@ -13,14 +13,14 @@ Fitur ditujukan untuk satu rumah makan dengan tenan yang dapat dikonfigurasi. Ro
 Sebelum pemakaian nyata, jalankan skenario berikut dengan tiga akun kasir dan perangkat yang akan dipakai:
 
 - Pesanan masing-masing tenan menghasilkan nomor antrean dan tujuan printer yang benar.
-- Kasir tidak dapat membuka transaksi milik kasir lain atau menjual kategori di luar cakupannya.
+- Kasir tidak dapat membuka transaksi milik kasir lain atau membuat pesanan untuk tenan di luar akunnya; setiap kasir terhubung ke satu tenan.
 - Seblak mencatat harga per porsi, kuah, dan level pedas, termasuk dua porsi dengan pilihan berbeda.
 - Pembayaran awal dan tambahan menghasilkan sisa tagihan yang tepat; tiket tambahan hanya memuat item baru.
 - Pembatalan/refund dilakukan role berwenang dan stok hanya kembali bila dipilih.
 - Dua perangkat memesan stok terakhir bersamaan tanpa membuat stok negatif.
 - Pengiriman berulang tidak membuat transaksi, pembayaran, atau stok ganda.
 - Cetak gagal, cetak ulang, dan tiket batal dapat dibedakan secara fisik.
-- Modal, kas masuk/keluar, cash, QRIS/transfer, refund, dan uang aktual cocok pada penutupan.
+- Modal, kas masuk/keluar, cash, QRIS/transfer, refund, dan uang aktual cocok pada penutupan. Sesi kas terbuka otomatis saat pesanan pertama, dan sesi lintas hari ditutup otomatis lalu dihitung kemudian.
 - Hari operasional dan reset antrean berjalan melewati batas waktu yang dikonfigurasi.
 - Backup dapat dipulihkan pada server terpisah.
 
@@ -38,6 +38,6 @@ Tiga tes Node mencakup alur operasional lengkap, isolasi kasir, penolakan cakupa
 
 ## Pemeriksaan antarmuka
 
-Browser diuji menggunakan database sementara yang terpisah dari data usaha: setup pemilik, buka kas, pilih meja dan pelanggan, Seblak harga manual/kuah/pedas/catatan, kirim pesanan, pembayaran tunai, serta penyelesaian transaksi. Identitas pesanan tetap tersimpan ketika menu ditambahkan. Laporan diperiksa pada viewport HP 390 × 844 tanpa overflow horizontal halaman; POS dan rincian transaksi diperiksa pada tablet 1024 × 768. Bukti transaksi uji tersedia di `transaksi-uji.jpg`. Ini merupakan simulasi browser, bukan pengujian perangkat Android fisik.
+Browser diuji menggunakan database sementara yang terpisah dari data usaha: setup pemilik, buka kas, isi tempat duduk (teks bebas) dan pelanggan, Seblak harga manual/kuah/pedas/catatan, kirim pesanan, pembayaran tunai, serta penyelesaian transaksi. Identitas pesanan tetap tersimpan ketika menu ditambahkan. Laporan diperiksa pada viewport HP 390 × 844 tanpa overflow horizontal halaman; POS dan rincian transaksi diperiksa pada tablet 1024 × 768. Bukti transaksi uji tersedia di `transaksi-uji.jpg`. Ini merupakan simulasi browser, bukan pengujian perangkat Android fisik.
 
 Alamat IPv4 privat printer dapat diatur superadmin pada Manajemen → Printer dan dibaca penghubung lokal. Route environment opsional dapat mengesampingkan pengaturan tersebut. Pencetakan fisik dan pemulihan setelah gangguan jaringan tetap memerlukan uji perangkat.

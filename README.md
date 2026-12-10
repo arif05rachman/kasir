@@ -26,8 +26,8 @@ Buka alamat IP komputer server pada tablet, misalnya `http://192.168.1.10:3000`.
 2. Buat atau sesuaikan printer kasir dan dapur. Data awal adalah konfigurasi contoh yang harus diperiksa.
 3. Atur tenan, prefix antrean, tujuan printer dapur, kategori, menu, serta pelacakan stok.
 4. Atur pilihan kuah dan level pedas Seblak. Menu Seblak harus memakai harga manual dan mewajibkan kedua pilihan tersebut.
-5. Buat role beserta izin, lalu akun kasir dengan cakupan tenan/kategori dan printer struknya. Gunakan satu akun per kasir.
-6. Catat stok masuk dan buka sesi kas dengan modal awal sebelum membuat pesanan.
+5. Buat role beserta izin, lalu akun kasir yang terhubung ke tepat satu tenan beserta printer struknya. Gunakan satu akun per kasir; beberapa kasir boleh berbagi tenan. Akun pencetak (izin `print`) boleh memiliki beberapa tenan, dikonfigurasi melalui API. Tempat duduk diisi bebas oleh kasir saat memesan.
+6. Catat stok masuk. Sesi kas terbuka otomatis (modal Rp0) saat kasir membuat pesanan pertama; buka kas manual bila ingin mencatat modal awal, dan ubah modal lewat **Ubah modal**. Sesi yang lewat hari ditutup otomatis dan uang fisiknya dihitung kemudian lewat tombol **Hitung**.
 
 Kasir hanya dapat mengelola transaksi sendiri dan menu yang diizinkan. Satu transaksi berisi menu dari satu tenan. Bacirat dan Seblak menggunakan tenan dan prefix yang sama. Pembayaran cash, QRIS, dan transfer dikonfirmasi manual; aplikasi tidak terhubung dengan penyedia pembayaran.
 
