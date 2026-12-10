@@ -23,33 +23,29 @@ Buka alamat IP komputer server pada tablet, misalnya `http://192.168.1.10:3000`.
 ## Penyiapan superadmin
 
 1. Atur identitas usaha, zona waktu, awal hari operasional, pajak, biaya layanan, pembulatan, dan kebijakan penutupan kas.
-2. Buat atau sesuaikan printer kasir dan dapur. Data awal adalah konfigurasi contoh yang harus diperiksa.
-3. Atur tenan, prefix antrean, tujuan printer dapur, kategori, menu, serta pelacakan stok.
+2. Periksa pengaturan cetak tiap tenan (lebar kertas, cara cetak, pemotong, struk otomatis) pada Manajemen → Tenan. Data awal adalah konfigurasi contoh.
+3. Atur tenan, prefix antrean, kategori, menu, serta pelacakan stok.
 4. Atur pilihan kuah dan level pedas Seblak. Menu Seblak harus memakai harga manual dan mewajibkan kedua pilihan tersebut.
-5. Buat role beserta izin, lalu akun kasir yang terhubung ke tepat satu tenan beserta printer struknya. Gunakan satu akun per kasir; beberapa kasir boleh berbagi tenan. Akun pencetak (izin `print`) boleh memiliki beberapa tenan, dikonfigurasi melalui API. Tempat duduk diisi bebas oleh kasir saat memesan.
+5. Buat role beserta izin, lalu akun kasir yang terhubung ke tepat satu tenan. Gunakan satu akun per kasir; beberapa kasir boleh berbagi tenan. Tempat duduk diisi bebas oleh kasir saat memesan.
 6. Catat stok masuk. Sesi kas terbuka otomatis (modal Rp0) saat kasir membuat pesanan pertama; buka kas manual bila ingin mencatat modal awal, dan ubah modal lewat **Ubah modal**. Sesi yang lewat hari ditutup otomatis dan uang fisiknya dihitung kemudian lewat tombol **Hitung**.
 
 Kasir hanya dapat mengelola transaksi sendiri dan menu yang diizinkan. Satu transaksi berisi menu dari satu tenan. Bacirat dan Seblak menggunakan tenan dan prefix yang sama. Pembayaran cash, QRIS, dan transfer dikonfirmasi manual; aplikasi tidak terhubung dengan penyedia pembayaran.
 
-## Cetak dari Android
+## Cetak dari Android (RawBT)
 
-Mode **browser** membuka dokumen struk/tiket untuk dicetak melalui dialog sistem. Android tetap memerlukan layanan cetak/driver yang mendukung printer tersebut. Membuka dokumen atau mengirim pekerjaan bukan bukti kertas sudah tercetak. Cetak browser juga tidak dapat memilih lima printer secara otomatis tanpa dukungan perangkat/perantara.
+Setiap tenan memakai **satu printer thermal Bluetooth** di tablet kasirnya. Printer yang sama mencetak tiket dapur (dibawa ke dapur) dan struk pelanggan. Pencetakan berjalan lewat aplikasi **RawBT** di Android: aplikasi mengirim data ESC/POS dengan membuka tautan `rawbt:base64,...`, lalu RawBT meneruskannya ke printer.
 
-Mode **bridge** menyediakan antrean untuk penghubung printer. Penghubung opsional `tools/print-worker.mjs` mengambil pekerjaan dari server lalu mengirim format ESC/POS sederhana ke printer LAN melalui port TCP (umumnya 9100). Jalankan pada komputer yang dapat menjangkau printer:
+Langkah penyiapan pada tiap tablet kasir:
 
-```sh
-AKA_URL=http://127.0.0.1:3000 \
-AKA_PRINT_USERNAME=akun-pencetak \
-AKA_PRINT_PASSWORD='kata-sandi-akun' \
-AKA_PRINTER_ROUTES='{"id-printer":{"host":"192.168.1.50","port":9100}}' \
-node tools/print-worker.mjs
-```
+1. Instal **RawBT** dari Play Store.
+2. Pasangkan printer Bluetooth pada pengaturan Bluetooth Android.
+3. Buka RawBT dan pilih printer tersebut sebagai printer bawaan.
+4. Pada **Manajemen → Tenan** di AKA, atur lebar kertas (58 mm = 32 karakter, 80 mm = 48 karakter), pemotong otomatis, dan cetak struk otomatis setelah lunas. Cara cetak: **RawBT (Bluetooth)** atau **Dialog cetak browser** (membuka dokumen HTML dan dialog cetak sistem).
+5. Buat satu pesanan uji dan periksa tiket dapur serta struk yang tercetak.
 
-Atur koneksi printer ke `bridge` dan alamat IP privat beserta port melalui **Manajemen → Printer**, misalnya `192.168.1.50:9100`. Variabel `AKA_PRINTER_ROUTES` opsional: hapus baris tersebut agar penghubung mengikuti alamat dari superadmin. Jika digunakan, route environment mengesampingkan alamat aplikasi berdasarkan ID printer. Alamat dari aplikasi dibatasi ke IPv4 jaringan privat; konfigurasi environment harus dikelola operator server.
+Alur: setelah **Simpan & kirim ke dapur** (juga tambahan dan pembatalan item) tiket dapur otomatis dikirim ke printer; setelah pesanan lunas dan **Cetak struk otomatis** aktif, struk dikirim otomatis. Tombol **Cetak struk** / **Cetak tiket dapur** pada rincian pesanan dan **Cetak** / **Cetak ulang** pada halaman Pencetakan tetap tersedia, terutama bila Android tidak membuka RawBT otomatis (Chrome membutuhkan interaksi pengguna yang baru). Cetak ulang ditandai **CETAK ULANG** agar dapur tidak memasak ulang. Jika RawBT belum terpasang, tidak ada yang terjadi. Karakter non-ASCII diganti/ditransliterasi.
 
-Jangan menyimpan kredensial di source control. Buat akun khusus dengan role berizin `print` dan cakupan tenan yang diperlukan; akun ini dapat membaca antrean cetak lintas kasir untuk pengiriman printer. Jangan gunakan akun kasir biasa untuk spooler terpusat. Jalankan satu penghubung untuk satu kumpulan printer, agar pekerjaan tidak terkirim ganda. Encoding sederhana dapat mengganti karakter non-ASCII dengan `?`.
-
-**Belum diverifikasi dengan printer fisik.** Uji model printer, Android, layanan cetak, lebar kertas, pemotong kertas, jaringan, dan tiket tambahan/batal sebelum dipakai operasional. Status `sent` berarti telah dikirim, bukan konfirmasi cetak fisik. Jika koneksi terputus setelah sebagian data terkirim, periksa kertas sebelum mencoba ulang. Cetak ulang diberi penanda agar dapur tidak memasak ulang.
+**Belum diverifikasi dengan printer fisik.** Uji model printer, Android, RawBT, lebar kertas, pemotong kertas, serta tiket tambahan/batal sebelum dipakai operasional. Status `sent` berarti perintah sudah dikirim ke RawBT/dialog cetak, bukan konfirmasi kertas tercetak.
 
 ## Data dan backup
 
@@ -65,16 +61,16 @@ node tools/backup.mjs backups/aka-harian.sqlite
 
 Script memakai API backup SQLite, memeriksa integritas, memberi izin file `600`, dan menolak menimpa file tujuan yang sudah ada. `DB_PATH` menentukan database sumber bila memakai lokasi khusus. Backup tetap memuat hash autentikasi dan data sensitif; simpan terenkripsi dengan akses terbatas. Penjadwalan dan rotasi backup dilakukan pada host.
 
-Untuk memulihkan backup: hentikan server dan penghubung printer; pindahkan database lama beserta file `-wal`/`-shm` ke lokasi terpisah, lalu salin backup ke lokasi `DB_PATH`. Jangan mencampur backup dengan WAL lama. Jalankan server dan verifikasi login, transaksi, stok, serta kas sebelum mengaktifkan spooler.
+Untuk memulihkan backup: hentikan server; pindahkan database lama beserta file `-wal`/`-shm` ke lokasi terpisah, lalu salin backup ke lokasi `DB_PATH`. Jangan mencampur backup dengan WAL lama. Jalankan server dan verifikasi login, transaksi, stok, serta kas sebelum dipakai kembali.
 
 Alternatif backup saat server berhenti:
 
-1. Hentikan penghubung printer dan hentikan server secara normal.
+1. Hentikan server secara normal.
 2. Salin seluruh direktori `data/`, termasuk file SQLite, WAL, dan SHM jika masih ada, ke penyimpanan backup yang terlindungi.
-3. Jalankan kembali server, kemudian penghubung printer.
+3. Jalankan kembali server.
 4. Uji pemulihan pada direktori/port terpisah secara berkala. Untuk pemulihan, hentikan server dan pulihkan direktori data sebelum menjalankannya kembali.
 
-Backup tidak otomatis mengirim ulang kertas yang telah dicetak. Setelah pemulihan, periksa antrean dan kondisi fisik sebelum mengaktifkan penghubung.
+Backup tidak otomatis mengirim ulang kertas yang telah dicetak. Setelah pemulihan, periksa antrean dan kondisi fisik printer sebelum dipakai kembali.
 
 ## Pemeriksaan
 
